@@ -185,14 +185,14 @@ export class MembersService {
   }
 
   async consentHistory(id: string) {
-    const exists = await this.members.exist({ where: { id } });
+    const exists = await this.members.exists({ where: { id } });
     if (!exists) throw new NotFoundException('Member not found');
     return this.consents.find({ where: { memberId: id }, order: { recordedAt: 'DESC' } });
   }
 
   private async assertHouseholdExists(manager: EntityManager, householdId?: string | null): Promise<void> {
     if (householdId === undefined || householdId === null) return;
-    const exists = await manager.getRepository(Household).exist({ where: { id: householdId } });
+    const exists = await manager.getRepository(Household).exists({ where: { id: householdId } });
     if (!exists) throw new NotFoundException('Household not found');
   }
 
