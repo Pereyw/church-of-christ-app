@@ -44,7 +44,7 @@ Run `npm run migration:run` after updating to add leader display names and the f
 
 This approval flow does not replace banking controls or independently verify a transfer. Configure backups, access monitoring, and an external financial reconciliation process before using it for real disbursements. Finance screens do not replace independent reconciliation or second-person review.
 
-The configured local test database is `graceflowtest`. PostgreSQL folds unquoted identifiers to lowercase, so the pgAdmin name `graceflowTest` appears as `graceflowtest`. Verify `DATABASE_URL` before migrating; `npm run migration:run` applies every pending migration, including finance approvals and operational records. The test database should be separate from any live church data.
+The configured local test database is `graceflowtest`. PostgreSQL folds unquoted identifiers to lowercase, so the pgAdmin name `graceflowTest` appears as `graceflowtest`. For Neon, set `DATABASE_URL` to the pooled connection string for application traffic and `DATABASE_URL_UNPOOLED` to the direct connection string (the hostname must not contain `-pooler`). The migration data source uses `DATABASE_URL_UNPOOLED` when present; `npm run migration:run` applies every pending migration, including finance approvals and operational records. Verify the target before running migrations, and keep the test database separate from live church data.
 
 Run the PostgreSQL-backed schema and constraint test after migrations with:
 
@@ -61,6 +61,10 @@ Before any real disbursement use, configure automated database backups and verif
 ## Production API hosting
 
 Host this NestJS package as a persistent Node.js service with a separately managed PostgreSQL database. The production build command is `npm run build`; the start command is `npm run start`. Configure `PORT`, `DATABASE_URL`, `DATABASE_SSL`, distinct `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` values (at least 32 random bytes each), `CONTACT_ENCRYPTION_KEY` (base64 for exactly 32 random bytes), token TTLs, and `WEB_ORIGIN` in the host's secret manager. Set `WEB_ORIGIN` to a comma-separated allowlist of exact HTTPS frontend origins. Keep the frontend and API on subdomains of one customer-owned site so the secure `SameSite=Strict` refresh cookie remains usable.
+
+### Deploying the API on Render
+
+Set the Render service's root directory to `server`, build command to `npm install && npm run build`, and start command to `npm run start`. Add environment variables in the Render dashboard; Render does not load the local `server/.env` file. In particular, set `DATABASE_URL` to the Neon pooled connection string and `DATABASE_SSL=true`. `DATABASE_URL_UNPOOLED` is only needed when running migrations or the admin bootstrap command. If the service log says `Configuration key "DATABASE_URL" does not exist`, add that variable to the Render service and redeploy.
 
 For account emails set `APP_PUBLIC_URL`, `RESEND_API_KEY`, and `RESEND_FROM_EMAIL`. For SMS set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, and `TWILIO_SMS_FROM` (E.164 number). WhatsApp additionally requires `TWILIO_WHATSAPP_FROM` and an approved `TWILIO_WHATSAPP_CONTENT_SID`; the broadcast text is passed as template variable `1`. Do not enable a channel until its sender and provider account are verified. No provider credentials are needed to build or run tests, and tests must not send real messages.
 

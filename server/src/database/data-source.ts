@@ -26,8 +26,10 @@ import { DeliveryAccountsAndCheckIn1762100000000 } from './migrations/1762100000
 
 const dataSource = new DataSource({
   type: 'postgres',
-  url: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_SSL === 'true' ? { rejectUnauthorized: true } : false,
+  url: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_SSL === 'true'
+    ? { rejectUnauthorized: true }
+    : false,
   entities: [Household, Member, MemberChannelConsent, Broadcast, BroadcastRecipient, User, RefreshSession, AuditLog, ExpenseRequest, ExpenseApproval, AttendanceRecord, GivingRecord, FinancialReportDetail, AccountToken, AttendanceServiceRecord, AttendanceCheckIn, MemberGuardian],
   migrations: [
     InitialChurchCommunicationSchema1761600000000,
