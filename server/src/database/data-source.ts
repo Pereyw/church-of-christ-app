@@ -23,6 +23,10 @@ import { FinanceApprovalsAndLeaders1761800000000 } from './migrations/1761800000
 import { OperationalRecords1761900000000 } from './migrations/1761900000000-OperationalRecords';
 import { AttendanceBreakdowns1762000000000 } from './migrations/1762000000000-AttendanceBreakdowns';
 import { DeliveryAccountsAndCheckIn1762100000000 } from './migrations/1762100000000-DeliveryAccountsAndCheckIn';
+import { InventoryAudit } from './entities/inventory-audit.entity';
+import { InventoryDisposalRequest } from './entities/inventory-disposal-request.entity';
+import { InventoryItem } from './entities/inventory-item.entity';
+import { ChurchInventory1762200000000 } from './migrations/1762200000000-ChurchInventory';
 
 const dataSource = new DataSource({
   type: 'postgres',
@@ -30,7 +34,7 @@ const dataSource = new DataSource({
   ssl: process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_SSL === 'true'
     ? { rejectUnauthorized: true }
     : false,
-  entities: [Household, Member, MemberChannelConsent, Broadcast, BroadcastRecipient, User, RefreshSession, AuditLog, ExpenseRequest, ExpenseApproval, AttendanceRecord, GivingRecord, FinancialReportDetail, AccountToken, AttendanceServiceRecord, AttendanceCheckIn, MemberGuardian],
+  entities: [Household, Member, MemberChannelConsent, Broadcast, BroadcastRecipient, User, RefreshSession, AuditLog, ExpenseRequest, ExpenseApproval, AttendanceRecord, GivingRecord, FinancialReportDetail, AccountToken, AttendanceServiceRecord, AttendanceCheckIn, MemberGuardian, InventoryItem, InventoryAudit, InventoryDisposalRequest],
   migrations: [
     InitialChurchCommunicationSchema1761600000000,
     AuthSessionsAndAudit1761700000000,
@@ -38,6 +42,7 @@ const dataSource = new DataSource({
     OperationalRecords1761900000000,
     AttendanceBreakdowns1762000000000,
     DeliveryAccountsAndCheckIn1762100000000,
+    ChurchInventory1762200000000,
   ],
   synchronize: false,
   migrationsRun: false,

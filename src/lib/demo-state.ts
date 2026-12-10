@@ -1,3 +1,5 @@
+import type { InventoryAudit, InventoryDisposalRequest, InventoryItem } from './inventory-types';
+
 export type DemoChannel = 'whatsapp' | 'sms' | 'email';
 
 export type DemoMember = {
@@ -79,6 +81,9 @@ export type DemoState = {
   givingTotal: number;
   givingAdjustments: DemoGivingAdjustment[];
   expenses: DemoExpenseRecord[];
+  inventoryItems: InventoryItem[];
+  inventoryAudits: InventoryAudit[];
+  inventoryDisposalRequests: InventoryDisposalRequest[];
   financialReportDetails: DemoFinancialReportDetails[];
   broadcastHistory: DemoBroadcastRecord[];
 };
@@ -90,6 +95,11 @@ export type DemoAction =
   | { type: 'record-attendance'; record: DemoAttendanceRecord }
   | { type: 'record-giving'; adjustment: DemoGivingAdjustment }
   | { type: 'record-expense'; expense: DemoExpenseRecord }
+  | { type: 'add-inventory-item'; item: InventoryItem }
+  | { type: 'update-inventory-item'; item: InventoryItem }
+  | { type: 'create-inventory-audit'; audit: InventoryAudit }
+  | { type: 'complete-inventory-audit'; audit: InventoryAudit }
+  | { type: 'request-inventory-disposal'; request: InventoryDisposalRequest }
   | { type: 'save-financial-report-details'; details: DemoFinancialReportDetails }
   | { type: 'queue-broadcast'; broadcast: DemoBroadcastRecord }
   | { type: 'check-in' };
@@ -102,6 +112,9 @@ export function createDemoState(): DemoState {
     givingTotal: 0,
     givingAdjustments: [],
     expenses: [],
+    inventoryItems: [],
+    inventoryAudits: [],
+    inventoryDisposalRequests: [],
     financialReportDetails: [],
     broadcastHistory: [],
   };

@@ -25,9 +25,9 @@ test('graceflowTest migrations support durable operational records and payment s
     await client.query('BEGIN');
     const migrations = await client.query(
       `SELECT name FROM migrations WHERE name = ANY($1::varchar[])`,
-      [['FinanceApprovalsAndLeaders1761800000000', 'OperationalRecords1761900000000', 'AttendanceBreakdowns1762000000000', 'DeliveryAccountsAndCheckIn1762100000000']],
+      [['FinanceApprovalsAndLeaders1761800000000', 'OperationalRecords1761900000000', 'AttendanceBreakdowns1762000000000', 'DeliveryAccountsAndCheckIn1762100000000', 'ChurchInventory1762200000000']],
     );
-    assert.equal(migrations.rowCount, 4, 'approval, operational-record, attendance-breakdown, and account/check-in migrations must be applied');
+    assert.equal(migrations.rowCount, 5, 'approval, operational-record, attendance, account/check-in, and inventory migrations must be applied');
 
     const { rows: [user] } = await client.query(
       `INSERT INTO users (email, full_name, password_hash, role)

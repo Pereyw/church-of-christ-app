@@ -10,9 +10,11 @@ import {
   ArrowUpRight,
   Baby,
   Bell,
+  Boxes,
   CalendarCheck2,
   CalendarDays,
   Check,
+  ClipboardCheck,
   ChevronDown,
   Church,
   CircleAlert,
@@ -27,6 +29,7 @@ import {
   Menu,
   MessageSquareText,
   MessageCircle,
+  PackagePlus,
   Plus,
   Printer,
   Search,
@@ -40,9 +43,10 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth-provider';
-import type { DemoState } from '../lib/demo-state';
+import type { DemoExpenseRecord, DemoState } from '../lib/demo-state';
+import type { InventoryAudit, InventoryCondition, InventoryDisposalRequest, InventoryItem, InventoryItemKind } from '../lib/inventory-types';
 
-type Section = 'Overview' | 'People' | 'Attendance' | 'Mid-week' | 'Giving' | 'Reports' | 'Messages';
+type Section = 'Overview' | 'People' | 'Attendance' | 'Mid-week' | 'Giving' | 'Reports' | 'Inventory' | 'Messages';
 type CommunicationChannel = 'whatsapp' | 'sms' | 'email';
 type Member = { id?: string; name: string; role: string; group: string; status: string; initials: string; color: string; household?: string; householdId?: string | null; phone?: string; email?: string; consentedChannels: CommunicationChannel[] };
 type Household = { id: string; name: string; memberCount: number; createdAt?: string };
@@ -53,6 +57,20 @@ type AttendanceChartService = ServiceId | 'all';
 type ReportPeriod = 'monthly' | 'quarterly' | 'yearly';
 type GivingAdjustment = { id?: string; fund: string; amount: number; date: string; method?: string; paymentMethod?: string | null; reference?: string | null };
 type FinancialReportDetail = { id?: string; periodKey: string; openingBalance: number; closingCash: number; closingBank: number; reviewedBy?: { id: string; fullName: string } | null; notes: string };
+type ExpenseReportRecord = {
+  id: string;
+  category: string;
+  description: string;
+  payee: string;
+  amount: number;
+  status: string;
+  neededBy: string;
+  paymentMethod: string | null;
+  paymentReference: string | null;
+  paidAt: string | null;
+  requestedBy?: { id: string; fullName: string } | null;
+  approvals?: { id: string; decision: string; comment: string | null; leader: { id: string; fullName: string } | null }[];
+};
 type BroadcastRecord = { id: string; title: string; audience: string; channels: CommunicationChannel[]; recipients: number; recipientsByChannel: Partial<Record<CommunicationChannel, number>>; deliveryCounts?: Partial<Record<string, number>>; status: 'Queued' | 'Scheduled' | 'Sending' | 'Cancelled' | 'Completed' | 'Failed' | 'Draft'; scheduledFor?: string; createdAt: string };
 
 const navigation: { label: Section; icon: LucideIcon }[] = [
@@ -62,6 +80,7 @@ const navigation: { label: Section; icon: LucideIcon }[] = [
   { label: 'Mid-week', icon: CalendarDays },
   { label: 'Giving', icon: HandCoins },
   { label: 'Reports', icon: FileSpreadsheet },
+  { label: 'Inventory', icon: Boxes },
   { label: 'Messages', icon: MessageSquareText },
 ];
 
@@ -69,6 +88,25 @@ const memberCsvTemplate = 'full_name,ministry_group,role,status,household,phone,
 const API_BASE = process.env.NEXT_PUBLIC_GRACEFLOW_API_URL ?? 'http://localhost:4000/api';
 const DEMO_MODE = process.env.NEXT_PUBLIC_GRACEFLOW_DEMO_MODE === 'true'
   && process.env.NODE_ENV !== 'production';
+
+function demoExpensesForReport(expenses: DemoExpenseRecord[]): ExpenseReportRecord[] {
+  return expenses.map((expense, index) => ({
+    id: `demo-expense-${index}-${expense.date}`,
+    category: expense.category,
+    description: expense.description,
+    payee: expense.payee,
+    amount: expense.amount,
+    status: 'paid',
+    neededBy: expense.date,
+    paymentMethod: expense.paymentMethod,
+    paymentReference: expense.reference,
+    paidAt: `${expense.date}T12:00:00.000Z`,
+  }));
+}
+
+function dateInputValue(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
 
 function reportDateRanges(period: ReportPeriod, now: Date) {
   const year = now.getFullYear();
@@ -297,6 +335,7 @@ export default function Home() {
   const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([]);
   const [givingTotal, setGivingTotal] = useState(0);
   const [givingAdjustments, setGivingAdjustments] = useState<GivingAdjustment[]>([]);
+  const [expenseRequests, setExpenseRequests] = useState<ExpenseReportRecord[]>([]);
   const [reportDetails, setReportDetails] = useState<FinancialReportDetail[]>([]);
   const [reportOpeningBalance, setReportOpeningBalance] = useState('');
   const [reportClosingCash, setReportClosingCash] = useState('');
@@ -304,6 +343,14 @@ export default function Home() {
   const [reportNotes, setReportNotes] = useState('');
   const [operationalDataError, setOperationalDataError] = useState('');
   const [reportPeriod, setReportPeriod] = useState<ReportPeriod>('monthly');
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [inventoryAudits, setInventoryAudits] = useState<InventoryAudit[]>([]);
+  const [inventoryDisposalRequests, setInventoryDisposalRequests] = useState<InventoryDisposalRequest[]>([]);
+  const [inventoryAuditors, setInventoryAuditors] = useState<{ id: string; fullName: string; role: string }[]>([]);
+  const [inventoryFormKind, setInventoryFormKind] = useState<InventoryItemKind>('asset');
+  const [editingInventoryItem, setEditingInventoryItem] = useState<InventoryItem | null>(null);
+  const [inventoryFilter, setInventoryFilter] = useState<'all' | InventoryItemKind>('all');
+  const [disposalItemId, setDisposalItemId] = useState('');
   const [messageKind, setMessageKind] = useState<'program' | 'announcement'>('program');
   const [messageTitle, setMessageTitle] = useState('This week at Church of Christ, Lashibi');
   const [messageBody, setMessageBody] = useState('Wednesday · Bible Study · 6:30 pm\nFriday · Prayer Meeting · 6:30 pm\nSunday · Worship and Lord\'s Day offering · 9:00 am\n\nWe look forward to worshipping and serving together.');
@@ -348,6 +395,11 @@ export default function Home() {
             reference: record.reference,
           })));
           setGivingTotal(state.givingTotal);
+          setExpenseRequests(demoExpensesForReport(state.expenses));
+          setInventoryItems(state.inventoryItems);
+          setInventoryAudits(state.inventoryAudits);
+          setInventoryDisposalRequests(state.inventoryDisposalRequests);
+          setInventoryAuditors([{ id: session.user.id, fullName: session.user.name, role: session.user.role }]);
           setReportDetails(state.financialReportDetails.map((detail) => ({
             periodKey: detail.periodKey,
             openingBalance: detail.openingBalance,
@@ -359,18 +411,33 @@ export default function Home() {
         }
 
         const headers = { Authorization: `Bearer ${session.accessToken}` };
-        const [attendanceResponse, givingResponse, detailsResponse] = await Promise.all([
+        const leadersResponsePromise = session.user.role === 'administrator'
+          ? fetch(`${API_BASE}/finance/leaders`, { headers, signal: controller.signal })
+          : Promise.resolve(null);
+        const [attendanceResponse, givingResponse, detailsResponse, expensesResponse, inventoryItemsResponse, inventoryAuditsResponse, inventoryDisposalsResponse, leadersResponse] = await Promise.all([
           fetch(`${API_BASE}/attendance`, { headers, signal: controller.signal }),
           fetch(`${API_BASE}/finance/giving`, { headers, signal: controller.signal }),
           fetch(`${API_BASE}/finance/report-details`, { headers, signal: controller.signal }),
+          fetch(`${API_BASE}/finance/expense-requests`, { headers, signal: controller.signal }),
+          fetch(`${API_BASE}/inventory/items`, { headers, signal: controller.signal }),
+          fetch(`${API_BASE}/inventory/audits`, { headers, signal: controller.signal }),
+          fetch(`${API_BASE}/inventory/disposal-requests`, { headers, signal: controller.signal }),
+          leadersResponsePromise,
         ]);
-        if (!attendanceResponse.ok || !givingResponse.ok || !detailsResponse.ok) {
-          throw new Error('Could not load attendance and finance records from the server.');
+        if (!attendanceResponse.ok || !givingResponse.ok || !detailsResponse.ok || !expensesResponse.ok
+          || !inventoryItemsResponse.ok || !inventoryAuditsResponse.ok || !inventoryDisposalsResponse.ok
+          || (leadersResponse && !leadersResponse.ok)) {
+          throw new Error('Could not load church, finance, and inventory records from the server.');
         }
-        const [attendance, giving, details] = await Promise.all([
+        const [attendance, giving, details, expenses, items, audits, disposals, leaders] = await Promise.all([
           attendanceResponse.json() as Promise<AttendanceRecord[]>,
           givingResponse.json() as Promise<GivingAdjustment[]>,
           detailsResponse.json() as Promise<FinancialReportDetail[]>,
+          expensesResponse.json() as Promise<ExpenseReportRecord[]>,
+          inventoryItemsResponse.json() as Promise<InventoryItem[]>,
+          inventoryAuditsResponse.json() as Promise<InventoryAudit[]>,
+          inventoryDisposalsResponse.json() as Promise<InventoryDisposalRequest[]>,
+          leadersResponse ? leadersResponse.json() as Promise<{ id: string; fullName: string; role: string }[]> : Promise.resolve([]),
         ]);
         setAttendanceRecords(attendance);
         setAttendees([...attendance].filter((record) => record.serviceId === 'sunday').sort((left, right) => left.date.localeCompare(right.date)).at(-1)?.count ?? 0);
@@ -383,6 +450,14 @@ export default function Home() {
           .filter((record) => record.date >= monthRange.start && record.date <= monthRange.end)
           .reduce((total, record) => total + record.amount, 0));
         setReportDetails(details);
+        setExpenseRequests(expenses);
+        setInventoryItems(items);
+        setInventoryAudits(audits);
+        setInventoryDisposalRequests(disposals);
+        setInventoryAuditors([
+          { id: session.user.id, fullName: session.user.name, role: session.user.role },
+          ...leaders.filter((leader) => leader.id !== session.user.id),
+        ]);
         if (['administrator', 'elder'].includes(session.user.role)) {
           const memberRecords: Member[] = [];
           let offset = 0;
@@ -429,6 +504,10 @@ export default function Home() {
       reference: record.reference,
     })));
     setGivingTotal(state.givingTotal);
+    setExpenseRequests(demoExpensesForReport(state.expenses));
+    setInventoryItems(state.inventoryItems);
+    setInventoryAudits(state.inventoryAudits);
+    setInventoryDisposalRequests(state.inventoryDisposalRequests);
     setReportDetails(state.financialReportDetails.map((detail) => ({
       periodKey: detail.periodKey,
       openingBalance: detail.openingBalance,
@@ -610,6 +689,12 @@ export default function Home() {
   const reportFunds = productionFunds;
   const monthRange = reportDateRanges('monthly', currentDate ?? new Date(0));
   const currentMonthRecords = givingAdjustments.filter((record) => inDateRange(record, monthRange.start, monthRange.end));
+  const reportPaidExpenses = expenseRequests.filter((record) => record.status === 'paid' && record.paidAt
+    && record.paidAt.slice(0, 10) >= reportRanges.start && record.paidAt.slice(0, 10) <= reportRanges.end);
+  const reportExpenseTotal = reportPaidExpenses.reduce((sum, record) => sum + record.amount, 0);
+  const approvedUnpaidExpenses = expenseRequests.filter((record) => record.status === 'approved');
+  const approvedUnpaidTotal = approvedUnpaidExpenses.reduce((sum, record) => sum + record.amount, 0);
+  const reportNetAfterPaidExpenses = reportCurrentTotal - reportExpenseTotal;
   const givingDisplayRows = [...new Set(currentMonthRecords.map((record) => record.fund))].map((label, index) => {
       const total = currentMonthRecords.filter((record) => record.fund === label).reduce((sum, record) => sum + record.amount, 0);
       return {
@@ -624,7 +709,26 @@ export default function Home() {
   const currentReportDetails = reportDetails.find((detail) => detail.periodKey === reportRanges.key);
   const canReadMembers = ['administrator', 'elder'].includes(session?.user.role ?? '');
   const isAdministrator = session?.user.role === 'administrator';
+  const isElder = session?.user.role === 'elder';
+  const canAccessInventory = ['administrator', 'elder', 'deacon', 'ministry_leader'].includes(session?.user.role ?? '');
   const canCheckIn = ['administrator', 'elder', 'deacon', 'ministry_leader'].includes(session?.user.role ?? '');
+  const activeInventoryItems = inventoryItems.filter((item) => item.status === 'active');
+  const inventoryAssets = activeInventoryItems.filter((item) => item.kind === 'asset');
+  const inventorySupplies = activeInventoryItems.filter((item) => item.kind === 'supply');
+  const openInventoryAudits = inventoryAudits.filter((audit) => audit.status === 'open');
+  const pendingDisposals = inventoryDisposalRequests.filter((request) => request.status === 'pending');
+  const visibleInventoryItems = inventoryItems
+    .filter((item) => inventoryFilter === 'all' || item.kind === inventoryFilter)
+    .sort((left, right) => left.name.localeCompare(right.name));
+  const reportExpectedClosing = currentReportDetails
+    ? currentReportDetails.openingBalance + reportNetAfterPaidExpenses
+    : null;
+  const reportActualClosing = currentReportDetails
+    ? currentReportDetails.closingCash + currentReportDetails.closingBank
+    : null;
+  const reportClosingVariance = reportExpectedClosing !== null && reportActualClosing !== null
+    ? reportActualClosing - reportExpectedClosing
+    : null;
 
   const filteredMembers = members.filter((member) => `${member.name} ${member.group} ${member.status} ${member.household ?? ''}`.toLowerCase().includes(search.toLowerCase()));
   const audienceOptions = [...new Set(members.map((member) => member.group).filter((group) => group !== 'Not assigned'))];
@@ -894,26 +998,50 @@ export default function Home() {
     const reportPeriodLabel = reportRanges.label;
     const reportRows = [
       ['GraceFlow · Church of Christ, Lashibi'],
-      ['Financial giving report', reportPeriodLabel],
+      ['Financial accountability report', reportPeriodLabel],
       ['Compared with', reportRanges.previousLabel],
       [],
+      ['Income by fund'],
       ['Fund', 'Received (GH₵)', 'Share of total'],
       ...reportFunds.map((fund) => [fund.label, String(fund.total), `${Math.round((fund.total / Math.max(reportCurrentTotal, 1)) * 100)}%`]),
       ['Total received', String(reportCurrentTotal), '100%'],
+      [],
+      ['Paid expenses by payment date'],
+      ['Paid date', 'Category', 'Payee', 'Description', 'Amount (GH₵)', 'Payment method', 'Reference'],
+      ...reportPaidExpenses.map((expense) => [
+        expense.paidAt?.slice(0, 10) ?? '',
+        expense.category,
+        expense.payee,
+        expense.description,
+        String(expense.amount),
+        expense.paymentMethod ?? '',
+        expense.paymentReference ?? '',
+      ]),
+      ['Total expenses paid', String(reportExpenseTotal)],
+      [],
+      ['Approved unpaid commitments'],
+      ['Category', 'Payee', 'Description', 'Amount (GH₵)', 'Needed by'],
+      ...approvedUnpaidExpenses.map((expense) => [expense.category, expense.payee, expense.description, String(expense.amount), expense.neededBy]),
+      ['Total approved unpaid', String(approvedUnpaidTotal)],
+      [],
+      ['Giving received less expenses paid', String(reportNetAfterPaidExpenses)],
       ...(currentReportDetails ? [
         ['Opening balance', String(currentReportDetails.openingBalance)],
         ['Closing cash', String(currentReportDetails.closingCash)],
         ['Closing bank', String(currentReportDetails.closingBank)],
+        ['Expected closing from tracked giving and expenses', String(reportExpectedClosing)],
+        ['Closing balance variance', String(reportClosingVariance)],
         ['Finance notes', currentReportDetails.notes],
       ] : []),
       [],
-      ['Status', isDemoSession ? 'Demo data · not for financial reporting' : 'Operational records · reconcile before presentation'],
+      ['Basis', 'Paid expenses use payment date. Closing estimate includes recorded giving and paid expense requests only; verify other income, outflows, receipts, and statements.'],
+      ['Status', isDemoSession ? 'Demo data · not for financial reporting' : 'Reconcile and obtain finance-team approval before presentation'],
     ];
     const file = new Blob([Papa.unparse(reportRows)], { type: 'text/csv;charset=utf-8' });
     const fileUrl = URL.createObjectURL(file);
     const link = document.createElement('a');
     link.href = fileUrl;
-    link.download = `graceflow-giving-report-${reportRanges.key}.csv`;
+    link.download = `graceflow-financial-accountability-report-${reportRanges.key}.csv`;
     link.click();
     window.setTimeout(() => URL.revokeObjectURL(fileUrl), 1000);
   }
@@ -1110,6 +1238,313 @@ export default function Home() {
     }
   }
 
+  function canApproveExpenseRequest(record: ExpenseReportRecord) {
+    return record.status === 'pending'
+      && record.requestedBy?.id !== session?.user.id
+      && record.approvals?.some((approval) => approval.leader?.id === session?.user.id && approval.decision === 'pending') === true;
+  }
+
+  async function submitExpenseRequest(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const amount = Number(values.get('amount'));
+    const category = String(values.get('category') ?? '').trim();
+    const description = String(values.get('description') ?? '').trim();
+    const payee = String(values.get('payee') ?? '').trim();
+    const neededBy = String(values.get('neededBy') ?? '');
+    if (!category || !description || !payee || !Number.isFinite(amount) || amount <= 0 || amount > 1000000000 || !neededBy) {
+      showNotice('Enter a category, description, payee, valid amount, and needed-by date');
+      return;
+    }
+    try {
+      if (isDemoSession) {
+        await saveOperationalRecord('/finance/expense-requests', {}, {
+          type: 'record-expense',
+          expense: {
+            category,
+            description,
+            payee,
+            amount,
+            date: neededBy,
+            paymentMethod: 'Cash',
+            reference: '',
+            approvedBy: session?.user.name ?? 'Demo finance team',
+          },
+        });
+        showNotice('Demo expense added as a paid sample record');
+      } else {
+        const saved = await requestApi<ExpenseReportRecord>('/finance/expense-requests', {
+          method: 'POST',
+          body: JSON.stringify({ category, description, payee, amount, neededBy }),
+        });
+        setExpenseRequests((current) => [saved, ...current]);
+        showNotice('Expense request submitted for leader approval');
+      }
+      form.reset();
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Expense request could not be saved');
+    }
+  }
+
+  async function decideExpenseRequest(event: FormEvent<HTMLFormElement>, record: ExpenseReportRecord) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const decision = String(values.get('decision')) as 'approved' | 'rejected';
+    const comment = String(values.get('comment') ?? '').trim();
+    if (decision === 'rejected' && !comment) {
+      showNotice('Add a decision note before rejecting an expense request');
+      return;
+    }
+    try {
+      const saved = await requestApi<ExpenseReportRecord>(`/finance/expense-requests/${record.id}/decision`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision, comment }),
+      });
+      setExpenseRequests((current) => current.map((item) => item.id === saved.id ? saved : item));
+      showNotice(decision === 'approved' ? 'Your expense approval was recorded' : 'Expense request rejected');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Expense decision could not be saved');
+    }
+  }
+
+  async function recordExpensePayment(event: FormEvent<HTMLFormElement>, record: ExpenseReportRecord) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const paymentMethod = String(values.get('paymentMethod') ?? '');
+    const paymentReference = String(values.get('paymentReference') ?? '').trim();
+    try {
+      const saved = await requestApi<ExpenseReportRecord>(`/finance/expense-requests/${record.id}/payment`, {
+        method: 'PATCH',
+        body: JSON.stringify({ paymentMethod, paymentReference }),
+      });
+      setExpenseRequests((current) => current.map((item) => item.id === saved.id ? saved : item));
+      showNotice('Expense payment recorded in the accountability report');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Expense payment could not be recorded');
+    }
+  }
+
+  async function saveInventoryItem(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const kind = editingInventoryItem?.kind ?? String(values.get('kind')) as InventoryItemKind;
+    const quantity = kind === 'asset' ? 1 : Number(values.get('quantity'));
+    const unitValueText = String(values.get('unitValue') ?? '').trim();
+    const unitValue = unitValueText ? Number(unitValueText) : null;
+    if (!Number.isInteger(quantity) || quantity < 0 || !Number.isFinite(unitValue ?? 0) || (unitValue !== null && unitValue < 0)) {
+      showNotice('Enter a valid whole-number quantity and estimated value');
+      return;
+    }
+    const payload = {
+      kind,
+      name: String(values.get('name') ?? '').trim(),
+      category: String(values.get('category') ?? '').trim(),
+      description: String(values.get('description') ?? '').trim(),
+      assetTag: kind === 'asset' ? String(values.get('assetTag') ?? '').trim() || null : null,
+      quantity,
+      unit: String(values.get('unit') ?? '').trim(),
+      condition: String(values.get('condition') ?? 'good') as InventoryCondition,
+      location: String(values.get('location') ?? '').trim(),
+      custodian: String(values.get('custodian') ?? '').trim(),
+      unitValue,
+      acquiredAt: String(values.get('acquiredAt') ?? '').trim() || null,
+    };
+    try {
+      if (editingInventoryItem) {
+        const demoItem = { ...editingInventoryItem, ...payload, updatedAt: new Date().toISOString() };
+        if (isDemoSession) {
+          await saveOperationalRecord('/inventory/items', {}, { type: 'update-inventory-item', item: demoItem });
+        } else {
+          const { kind: _kind, ...update } = payload;
+          void _kind;
+          const saved = await requestApi<InventoryItem>(`/inventory/items/${editingInventoryItem.id}`, {
+            method: 'PATCH',
+            body: JSON.stringify(update),
+          });
+          setInventoryItems((current) => current.map((item) => item.id === saved.id ? saved : item));
+        }
+        showNotice(`${payload.name} inventory record updated`);
+      } else if (isDemoSession) {
+        const now = new Date().toISOString();
+        await saveOperationalRecord('/inventory/items', {}, {
+          type: 'add-inventory-item',
+          item: { ...payload, id: crypto.randomUUID(), status: 'active', createdAt: now, updatedAt: now },
+        });
+        showNotice(`${payload.name} added to inventory`);
+      } else {
+        const saved = await requestApi<InventoryItem>('/inventory/items', {
+          method: 'POST',
+          body: JSON.stringify(payload),
+        });
+        setInventoryItems((current) => [saved, ...current]);
+        showNotice(`${payload.name} added to inventory`);
+      }
+      form.reset();
+      setEditingInventoryItem(null);
+      setInventoryFormKind('asset');
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Inventory record could not be saved');
+    }
+  }
+
+  async function createInventoryAudit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const item = inventoryItems.find((record) => record.id === String(values.get('itemId')));
+    const assignedTo = inventoryAuditors.find((person) => person.id === String(values.get('assignedToId')));
+    if (!item || !assignedTo) {
+      showNotice('Choose an active inventory item and an auditor');
+      return;
+    }
+    const dueDate = String(values.get('dueDate') ?? '');
+    try {
+      if (isDemoSession) {
+        const audit: InventoryAudit = {
+          id: crypto.randomUUID(),
+          itemId: item.id,
+          itemName: item.name,
+          kind: item.kind,
+          assetTag: item.assetTag,
+          assignedToId: assignedTo.id,
+          assignedToName: assignedTo.fullName,
+          expectedQuantity: item.quantity,
+          expectedCondition: item.condition,
+          expectedLocation: item.location,
+          actualQuantity: null,
+          actualCondition: null,
+          actualLocation: null,
+          status: 'open',
+          dueDate,
+          notes: '',
+          discrepancy: false,
+          completedAt: null,
+          createdAt: new Date().toISOString(),
+        };
+        await saveOperationalRecord('/inventory/audits', {}, { type: 'create-inventory-audit', audit });
+      } else {
+        const saved = await requestApi<InventoryAudit>('/inventory/audits', {
+          method: 'POST',
+          body: JSON.stringify({ itemId: item.id, assignedToId: assignedTo.id, dueDate }),
+        });
+        setInventoryAudits((current) => [saved, ...current]);
+      }
+      form.reset();
+      showNotice(`Audit task created for ${item.name}`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Audit task could not be created');
+    }
+  }
+
+  async function completeInventoryAudit(event: FormEvent<HTMLFormElement>, audit: InventoryAudit) {
+    event.preventDefault();
+    const values = new FormData(event.currentTarget);
+    const actualQuantity = Number(values.get('actualQuantity'));
+    const conditionValue = String(values.get('actualCondition') ?? '');
+    const actualCondition = conditionValue ? conditionValue as InventoryCondition : null;
+    if (!Number.isInteger(actualQuantity) || actualQuantity < 0
+      || (audit.kind === 'asset' && actualQuantity > 1)
+      || (audit.kind === 'asset' && actualQuantity > 0 && !actualCondition)) {
+      showNotice('Enter a valid physical count and record the condition when an asset is present');
+      return;
+    }
+    const actualLocation = String(values.get('actualLocation') ?? '').trim();
+    const notes = String(values.get('notes') ?? '').trim();
+    try {
+      if (isDemoSession) {
+        const completed: InventoryAudit = {
+          ...audit,
+          actualQuantity,
+          actualCondition,
+          actualLocation,
+          notes,
+          status: 'completed',
+          discrepancy: actualQuantity !== audit.expectedQuantity
+            || (actualCondition !== null && actualCondition !== audit.expectedCondition)
+            || actualLocation !== audit.expectedLocation,
+          completedAt: new Date().toISOString(),
+        };
+        await saveOperationalRecord(`/inventory/audits/${audit.id}/complete`, {}, { type: 'complete-inventory-audit', audit: completed });
+      } else {
+        const saved = await requestApi<InventoryAudit>(`/inventory/audits/${audit.id}/complete`, {
+          method: 'PATCH',
+          body: JSON.stringify({ actualQuantity, actualCondition, actualLocation, notes }),
+        });
+        setInventoryAudits((current) => current.map((record) => record.id === saved.id ? saved : record));
+      }
+      showNotice(`Physical audit completed for ${audit.itemName}`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Audit result could not be saved');
+    }
+  }
+
+  async function requestInventoryDisposal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const item = inventoryItems.find((record) => record.id === String(values.get('itemId')));
+    const reason = String(values.get('reason') ?? '').trim();
+    if (!item || item.kind !== 'asset' || !reason) {
+      showNotice('Choose an asset and provide a reason for the write-off request');
+      return;
+    }
+    try {
+      if (isDemoSession) {
+        const request: InventoryDisposalRequest = {
+          id: crypto.randomUUID(),
+          itemId: item.id,
+          itemName: item.name,
+          assetTag: item.assetTag,
+          reason,
+          status: 'pending',
+          requestedByName: session?.user.name ?? 'Demo administrator',
+          decidedByName: '',
+          decisionComment: '',
+          createdAt: new Date().toISOString(),
+          decidedAt: null,
+        };
+        await saveOperationalRecord(`/inventory/items/${item.id}/disposal-requests`, {}, { type: 'request-inventory-disposal', request });
+      } else {
+        const saved = await requestApi<InventoryDisposalRequest>(`/inventory/items/${item.id}/disposal-requests`, {
+          method: 'POST',
+          body: JSON.stringify({ reason }),
+        });
+        setInventoryDisposalRequests((current) => [saved, ...current]);
+      }
+      setDisposalItemId('');
+      form.reset();
+      showNotice(`Elder approval requested for ${item.name}`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Write-off request could not be submitted');
+    }
+  }
+
+  async function decideInventoryDisposal(event: FormEvent<HTMLFormElement>, request: InventoryDisposalRequest) {
+    event.preventDefault();
+    if (!isElder) {
+      showNotice('Only an elder can approve or reject an asset write-off');
+      return;
+    }
+    const values = new FormData(event.currentTarget);
+    const decision = String(values.get('decision')) as 'approved' | 'rejected';
+    const comment = String(values.get('comment') ?? '').trim();
+    try {
+      const saved = await requestApi<InventoryDisposalRequest>(`/inventory/disposal-requests/${request.id}/decision`, {
+        method: 'PATCH',
+        body: JSON.stringify({ decision, comment }),
+      });
+      setInventoryDisposalRequests((current) => current.map((record) => record.id === saved.id ? saved : record));
+      if (decision === 'approved') {
+        setInventoryItems((current) => current.map((item) => item.id === saved.itemId ? { ...item, status: 'retired' } : item));
+      }
+      showNotice(decision === 'approved' ? `${saved.itemName} retired with elder approval` : `Write-off request for ${saved.itemName} rejected`);
+    } catch (error) {
+      showNotice(error instanceof Error ? error.message : 'Write-off decision could not be saved');
+    }
+  }
+
   return authStatus !== 'authenticated' || !session ? (
     <main className="auth-loading" aria-live="polite">Checking your secure session…</main>
   ) : (
@@ -1118,7 +1553,7 @@ export default function Home() {
         <div className="brand"><span className="brand-mark"><Church size={20} strokeWidth={1.8} /></span><span className="brand-copy"><strong>graceflow</strong><small>CHURCH MANAGEMENT</small></span><button className="icon-button mobile-close" onClick={() => setMobileNavOpen(false)} aria-label="Close menu"><X size={19} /></button></div>
         <div className="church-switcher"><span className="church-avatar"><Church size={16} /></span><span><strong>Church of Christ</strong><small>Lashibi congregation</small></span><ChevronDown size={15} /></div>
         <div className="nav-label">WORKSPACE</div>
-        <nav className="main-nav" aria-label="Main navigation">{navigation.filter(({ label }) => (label !== 'People' && label !== 'Messages') || canReadMembers).map(({ label, icon: Icon }) => <button key={label} onClick={() => selectSection(label)} className={`nav-link ${section === label ? 'selected' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
+        <nav className="main-nav" aria-label="Main navigation">{navigation.filter(({ label }) => ((label !== 'People' && label !== 'Messages') || canReadMembers) && (label !== 'Inventory' || canAccessInventory)).map(({ label, icon: Icon }) => <button key={label} onClick={() => selectSection(label)} className={`nav-link ${section === label ? 'selected' : ''}`}><Icon size={18} strokeWidth={1.8} /><span>{label}</span></button>)}</nav>
         {!isDemoSession && canCheckIn && <Link className="nav-link" href="/check-in"><Check size={18} strokeWidth={1.8} /><span>Individual check-in</span></Link>}
         {!isDemoSession && isAdministrator && <Link className="nav-link" href="/admin/users"><Settings2 size={18} strokeWidth={1.8} /><span>Accounts & roles</span></Link>}
         <div className="nav-label ministry-label">YOUR MINISTRY</div>
@@ -1200,11 +1635,11 @@ export default function Home() {
           {section === 'Reports' && (
             <section className="section-view report-view">
               <div className="section-view-heading">
-                <div><div className="eyebrow"><span className="live-dot" />FINANCIAL ACCOUNTABILITY</div><h1>Giving reports</h1><p>Clear summaries to share with the congregation.</p></div>
+                <div><div className="eyebrow"><span className="live-dot" />FINANCIAL ACCOUNTABILITY</div><h1>Financial reports</h1><p>Review giving, paid expenses, commitments, and the period close.</p></div>
                 <div className="report-actions"><button className="secondary-button" onClick={downloadFinancialReport}><Download size={15} /> Export CSV</button><button className="primary-button" onClick={() => window.print()}><Printer size={15} /> Print / Save PDF</button></div>
               </div>
 
-              <div className="report-notice"><CircleAlert size={18} /><div><strong>{isDemoSession ? 'Demo figures for exploration only' : 'Reconcile before approval or presentation'}</strong><span>{isDemoSession ? 'Demo records are fictional and must not be used for financial decisions.' : 'Confirm cash counts, bank deposits, and approvals before sharing a financial report with members.'}</span></div></div>
+              <div className="report-notice"><CircleAlert size={18} /><div><strong>{isDemoSession ? 'Demo figures for exploration only' : 'Reconcile before approval or presentation'}</strong><span>{isDemoSession ? 'Demo records are fictional and must not be used for financial decisions.' : 'Paid expenses are counted by payment date. Match receipts and bank statements, check approved commitments, and record any other income or outflows before sharing.'}</span></div></div>
 
               <div className="report-toolbar">
                 <div className="report-period-control" role="group" aria-label="Report period">
@@ -1215,9 +1650,9 @@ export default function Home() {
 
               <div className="metric-grid compact-grid report-metrics">
                 <MetricCard label="Giving received" value={`GH₵ ${reportCurrentTotal.toLocaleString('en-GH')}`} note="across all free-will funds" change={`${reportChange >= 0 ? '+' : ''}${reportChange}%`} icon={HandCoins} tone="metric-terracotta" direction={reportChange >= 0 ? 'up' : 'down'} />
-                <MetricCard label="Compared with" value={`GH₵ ${previousReportTotal.toLocaleString('en-GH')}`} note={reportRanges.previousLabel} change="previous period" icon={Activity} tone="metric-blue" />
-                <MetricCard label="Gift records" value={String(reportAdjustments.length)} note="individual contributions" change="period to date" icon={WalletCards} tone="metric-sage" />
-                <MetricCard label="Special donations" value={`GH₵ ${reportFunds.filter((fund) => fund.label !== "Lord's Day Offering").reduce((sum, fund) => sum + fund.total, 0).toLocaleString('en-GH')}`} note="benevolence, mission & building" change="designated funds" icon={HeartHandshake} tone="metric-gold" />
+                <MetricCard label="Expenses paid" value={`GH₵ ${reportExpenseTotal.toLocaleString('en-GH')}`} note={`${reportPaidExpenses.length} paid requests in period`} change="payment date" icon={WalletCards} tone="metric-blue" />
+                <MetricCard label="Giving less paid expenses" value={`GH₵ ${reportNetAfterPaidExpenses.toLocaleString('en-GH')}`} note="tracked cash movement" change="before other adjustments" icon={Activity} tone="metric-sage" />
+                <MetricCard label="Approved, unpaid" value={`GH₵ ${approvedUnpaidTotal.toLocaleString('en-GH')}`} note={`${approvedUnpaidExpenses.length} commitments`} change="not deducted" icon={HeartHandshake} tone="metric-gold" />
               </div>
 
               <div className="report-layout">
@@ -1238,6 +1673,21 @@ export default function Home() {
                 </article>
               </div>
 
+              <article className="panel report-expenses-panel">
+                <div className="panel-heading"><div><div className="section-kicker">ITEMIZED DISBURSEMENTS</div><h2>Expenses paid in {reportRanges.label}</h2></div><span className="results-count">{reportPaidExpenses.length} paid</span></div>
+                <div className="table-wrap">
+                  <table className="data-table report-expenses-table">
+                    <thead><tr><th>Paid date</th><th>Category</th><th>Payee</th><th>Description</th><th>Amount</th><th>Method / reference</th></tr></thead>
+                    <tbody>{reportPaidExpenses.map((expense) => <tr key={expense.id}>
+                      <td>{expense.paidAt?.slice(0, 10)}</td><td>{expense.category}</td><td>{expense.payee}</td><td>{expense.description}</td>
+                      <td>GH₵ {expense.amount.toLocaleString('en-GH')}</td><td>{expense.paymentMethod ?? '—'}{expense.paymentReference ? ` · ${expense.paymentReference}` : ''}</td>
+                    </tr>)}</tbody>
+                  </table>
+                  {reportPaidExpenses.length === 0 && <div className="empty-state">No paid expense requests fall within this reporting period.</div>}
+                </div>
+                <div className="report-total-row"><span>Total paid expenses</span><strong>GH₵ {reportExpenseTotal.toLocaleString('en-GH')}</strong></div>
+              </article>
+
               <form className="panel report-detail-form" onSubmit={saveFinancialReportDetails}>
                 <div className="panel-heading"><div><div className="section-kicker">PERIOD CLOSE</div><h2>Cash and bank reconciliation</h2></div></div>
                 <p>Save the opening balance, counted cash, bank closing balance, and reviewer notes for {reportRanges.label}.</p>
@@ -1250,6 +1700,11 @@ export default function Home() {
                     setReportNotes(currentReportDetails.notes);
                   }}>Load saved values to edit</button>
                 </div>}
+                {currentReportDetails && reportClosingVariance !== null && <div className={`report-variance ${Math.abs(reportClosingVariance) < 0.01 ? 'balanced' : 'unbalanced'}`} role="status">
+                  <strong>{Math.abs(reportClosingVariance) < 0.01 ? 'Tracked cash movement balances' : 'Reconciliation difference to review'}</strong>
+                  <span>Expected closing from tracked giving and paid expenses: GH₵ {reportExpectedClosing?.toLocaleString('en-GH')} · Actual closing: GH₵ {reportActualClosing?.toLocaleString('en-GH')} · Variance: GH₵ {reportClosingVariance.toLocaleString('en-GH')}</span>
+                  <small>Estimate excludes income and outflows not recorded in these reports. Investigate the difference before presenting.</small>
+                </div>}
                 <div className="attendance-form-grid">
                   <label>Opening balance (GH₵)<input type="number" min="0" step="0.01" value={reportOpeningBalance} onChange={(event) => setReportOpeningBalance(event.target.value)} required /></label>
                   <label>Closing cash (GH₵)<input type="number" min="0" step="0.01" value={reportClosingCash} onChange={(event) => setReportClosingCash(event.target.value)} required /></label>
@@ -1260,7 +1715,129 @@ export default function Home() {
                 <button className="primary-button" type="submit"><Check size={16} /> Save period close</button>
               </form>
 
-              <div className="report-signoff"><ShieldCheck size={16} /><span>For member presentation: include the reporting period, fund totals, reconciled cash and bank balances, and finance-team approval.</span></div>
+              <div className="report-signoff"><ShieldCheck size={16} /><span>For member presentation: include the reporting period, income by fund, itemized paid expenses, approved unpaid commitments, reconciled cash and bank balances, and finance-team approval.</span></div>
+            </section>
+          )}
+
+          {section === 'Inventory' && canAccessInventory && (
+            <section className="section-view inventory-view">
+              <div className="section-view-heading">
+                <div><div className="eyebrow"><span className="live-dot" />CHURCH STEWARDSHIP</div><h1>Inventory & assets</h1><p>Maintain the register, assign physical audits, and keep a reviewed record of write-offs.</p></div>
+              </div>
+              <div className="privacy-banner inventory-audit-banner"><ShieldCheck size={19} /><div><strong>Changes are recorded for accountability</strong><span>Asset write-offs require elder approval. Audit results keep the expected count, condition, and location for comparison.</span></div></div>
+              <div className="metric-grid compact-grid">
+                <MetricCard label="Active assets" value={String(inventoryAssets.length)} note="registered property" change="asset register" icon={Boxes} tone="metric-sage" />
+                <MetricCard label="Supply records" value={String(inventorySupplies.length)} note="consumable categories" change="stock on hand" icon={PackagePlus} tone="metric-blue" />
+                <MetricCard label="Open audit tasks" value={String(openInventoryAudits.length)} note="awaiting physical count" change="assigned tasks" icon={ClipboardCheck} tone="metric-gold" />
+                <MetricCard label="Pending write-offs" value={String(pendingDisposals.length)} note="awaiting elder review" change="approval queue" icon={Clock3} tone="metric-terracotta" />
+              </div>
+
+              {isAdministrator && <div className="inventory-management-grid">
+                <article className="panel inventory-form-panel">
+                  <div className="panel-heading"><div><div className="section-kicker">ASSET & SUPPLY REGISTER</div><h2>{editingInventoryItem ? 'Update inventory record' : 'Add an inventory item'}</h2></div></div>
+                  <form className="inventory-form" key={editingInventoryItem?.id ?? 'new-inventory-item'} onSubmit={saveInventoryItem}>
+                    <label>Record type<select name="kind" value={editingInventoryItem?.kind ?? inventoryFormKind} disabled={!!editingInventoryItem} onChange={(event) => setInventoryFormKind(event.target.value as InventoryItemKind)}><option value="asset">Church asset</option><option value="supply">Consumable supply</option></select></label>
+                    <div className="inventory-form-columns">
+                      <label>Item name<input name="name" defaultValue={editingInventoryItem?.name ?? ''} maxLength={200} required /></label>
+                      <label>Category<input name="category" defaultValue={editingInventoryItem?.category ?? ''} maxLength={100} placeholder="Furniture, sound, cleaning..." required /></label>
+                    </div>
+                    {inventoryFormKind === 'asset' && <label>Asset tag<input name="assetTag" defaultValue={editingInventoryItem?.assetTag ?? ''} maxLength={80} placeholder="Optional unique tag" /></label>}
+                    <div className="inventory-form-columns">
+                      <label>Quantity<input name="quantity" type="number" min="0" max="1000000000" step="1" defaultValue={editingInventoryItem?.quantity ?? (inventoryFormKind === 'asset' ? 1 : 0)} disabled={inventoryFormKind === 'asset'} required /></label>
+                      <label>Unit<input name="unit" defaultValue={editingInventoryItem?.unit ?? (inventoryFormKind === 'asset' ? 'item' : 'pieces')} maxLength={40} required /></label>
+                    </div>
+                    <div className="inventory-form-columns">
+                      <label>Condition<select name="condition" defaultValue={editingInventoryItem?.condition ?? 'good'}><option value="good">Good</option><option value="fair">Fair</option><option value="poor">Poor</option><option value="damaged">Damaged</option></select></label>
+                      <label>Location<input name="location" defaultValue={editingInventoryItem?.location ?? ''} maxLength={200} placeholder="Room or storage area" /></label>
+                    </div>
+                    <div className="inventory-form-columns">
+                      <label>Custodian<input name="custodian" defaultValue={editingInventoryItem?.custodian ?? ''} maxLength={200} placeholder="Responsible person or ministry" /></label>
+                      <label>Estimated value per unit (GH₵)<input name="unitValue" type="number" min="0" max="1000000000" step="0.01" defaultValue={editingInventoryItem?.unitValue ?? ''} /></label>
+                    </div>
+                    <label>Acquisition date<input name="acquiredAt" type="date" defaultValue={editingInventoryItem?.acquiredAt ?? ''} /></label>
+                    <label>Description<textarea name="description" rows={2} maxLength={1000} defaultValue={editingInventoryItem?.description ?? ''} /></label>
+                    <div className="inventory-form-actions"><button className="primary-button" type="submit">{editingInventoryItem ? 'Save changes' : 'Add to register'}</button>{editingInventoryItem && <button className="secondary-button" type="button" onClick={() => { setEditingInventoryItem(null); setInventoryFormKind('asset'); }}>Cancel</button>}</div>
+                  </form>
+                </article>
+                <article className="panel inventory-task-form-panel">
+                  <div className="panel-heading"><div><div className="section-kicker">PHYSICAL VERIFICATION</div><h2>Create an audit task</h2></div></div>
+                  <p>Assign a person to verify the count and condition against a saved snapshot of this register.</p>
+                  <form className="inventory-form" onSubmit={createInventoryAudit}>
+                    <label>Asset or supply<select name="itemId" defaultValue="" required><option value="" disabled>Choose an active item</option>{activeInventoryItems.map((item) => <option key={item.id} value={item.id}>{item.assetTag ? `${item.assetTag} · ` : ''}{item.name} ({item.quantity} {item.unit})</option>)}</select></label>
+                    <label>Assigned auditor<select name="assignedToId" defaultValue={session.user.id} required>{inventoryAuditors.map((auditor) => <option key={auditor.id} value={auditor.id}>{auditor.fullName} · {auditor.role.replace('_', ' ')}</option>)}</select></label>
+                    <label>Due date<input name="dueDate" type="date" defaultValue={currentDate ? dateInputValue(currentDate) : ''} required /></label>
+                    <button className="primary-button" type="submit" disabled={activeInventoryItems.length === 0 || inventoryAuditors.length === 0}><ClipboardCheck size={15} /> Assign audit task</button>
+                  </form>
+                </article>
+              </div>}
+
+              <article className="panel inventory-register-panel">
+                <div className="panel-heading"><div><div className="section-kicker">CURRENT RECORDS</div><h2>Inventory register</h2></div><label className="inventory-filter">Show<select value={inventoryFilter} onChange={(event) => setInventoryFilter(event.target.value as 'all' | InventoryItemKind)}><option value="all">All items</option><option value="asset">Assets</option><option value="supply">Consumable supplies</option></select></label></div>
+                <div className="table-wrap">
+                  <table className="data-table inventory-table">
+                    <thead><tr><th>Type / item</th><th>Tag</th><th>Count</th><th>Condition</th><th>Location / custodian</th><th>Unit value</th><th>Status</th>{isAdministrator && <th>Action</th>}</tr></thead>
+                    <tbody>                    {visibleInventoryItems.map((item) => <tr key={item.id}>
+                      <td><strong>{item.name}</strong><small>{item.category}{item.description ? ` · ${item.description}` : ''}</small></td>
+                      <td>{item.assetTag ?? '—'}</td>
+                      <td>{item.quantity} {item.unit}</td>
+                      <td><span className={`inventory-condition ${item.condition}`}>{item.condition}</span></td>
+                      <td>{item.location || '—'}{item.custodian ? <small>{item.custodian}</small> : null}</td>
+                      <td>{item.unitValue === null ? '—' : `GH₵ ${item.unitValue.toLocaleString('en-GH')}`}</td>
+                      <td><span className={`inventory-status ${item.status}`}>{item.status === 'active' ? 'Active' : 'Retired'}</span></td>
+                      {isAdministrator && <td>{item.status === 'active' && <button className="text-action" type="button" onClick={() => { setEditingInventoryItem(item); setInventoryFormKind(item.kind); }}>Edit</button>}</td>}
+                    </tr>)}</tbody>
+                  </table>
+                  {visibleInventoryItems.length === 0 && <div className="empty-state">No inventory records match this view.</div>}
+                </div>
+              </article>
+
+              {isAdministrator && <article className="panel inventory-writeoff-panel">
+                <div className="panel-heading"><div><div className="section-kicker">ASSET DISPOSAL</div><h2>Request a write-off</h2></div></div>
+                <p>Assets remain in the register until an elder records a decision. Consumable stock is adjusted from the register after a count.</p>
+                <form className="inventory-writeoff-form" onSubmit={requestInventoryDisposal}>
+                  <label>Asset<select name="itemId" value={disposalItemId} onChange={(event) => setDisposalItemId(event.target.value)} required><option value="" disabled>Select an active asset</option>{inventoryAssets.filter((item) => !pendingDisposals.some((request) => request.itemId === item.id)).map((item) => <option key={item.id} value={item.id}>{item.assetTag ? `${item.assetTag} · ` : ''}{item.name}</option>)}</select></label>
+                  <label>Reason for proposed removal<textarea name="reason" maxLength={1000} rows={2} placeholder="Explain why the asset should be retired or written off" required /></label>
+                  <button className="secondary-button" type="submit" disabled={inventoryAssets.length === 0}><FileSpreadsheet size={15} /> Submit to an elder</button>
+                </form>
+              </article>}
+
+              <div className="inventory-management-grid">
+                <article className="panel inventory-audit-list-panel">
+                  <div className="panel-heading"><div><div className="section-kicker">ASSIGNED VERIFICATION</div><h2>Audit tasks</h2></div><span className="results-count">{inventoryAudits.length} total</span></div>
+                  <div className="inventory-audit-list">
+                    {inventoryAudits.map((audit) => <div className={`inventory-audit-row ${audit.discrepancy ? 'has-discrepancy' : ''}`} key={audit.id}>
+                      <div className="inventory-audit-heading"><div><strong>{audit.itemName}</strong><span>{audit.assetTag ? `${audit.assetTag} · ` : ''}{audit.kind === 'asset' ? 'Asset' : 'Supply'} · Due {new Date(`${audit.dueDate}T12:00:00`).toLocaleDateString('en-GH')}</span></div><span className={`inventory-status ${audit.status === 'open' ? 'open' : audit.discrepancy ? 'discrepancy' : 'completed'}`}>{audit.status === 'open' ? 'Open' : audit.discrepancy ? 'Discrepancy' : 'Verified'}</span></div>
+                      <p>Assigned to {audit.assignedToName} · Register: {audit.expectedQuantity} · {audit.expectedCondition} · {audit.expectedLocation || 'No location recorded'}</p>
+                      {audit.status === 'open' && (isAdministrator || audit.assignedToId === session.user.id) && <form className="inventory-audit-completion" onSubmit={(event) => completeInventoryAudit(event, audit)}>
+                        <label>Physical count<input name="actualQuantity" type="number" min="0" max={audit.kind === 'asset' ? 1 : 1000000000} step="1" defaultValue={audit.expectedQuantity} required /></label>
+                        <label>Observed condition<select name="actualCondition" defaultValue=""><option value="">Not recorded</option><option value="good">Good</option><option value="fair">Fair</option><option value="poor">Poor</option><option value="damaged">Damaged</option></select></label>
+                        <label>Observed location<input name="actualLocation" maxLength={200} defaultValue={audit.expectedLocation} /></label>
+                        <label>Notes<input name="notes" maxLength={2000} defaultValue={audit.notes} /></label>
+                        <button className="primary-button" type="submit"><Check size={14} /> Complete audit</button>
+                      </form>}
+                      {audit.status === 'completed' && <div className="inventory-audit-result"><span>Observed: {audit.actualQuantity} · {audit.actualCondition ?? 'condition not recorded'} · {audit.actualLocation || 'No location recorded'}</span>{audit.notes && <small>{audit.notes}</small>}</div>}
+                    </div>)}
+                    {inventoryAudits.length === 0 && <div className="empty-state">No audit tasks have been assigned.</div>}
+                  </div>
+                </article>
+                <article className="panel inventory-disposal-panel">
+                  <div className="panel-heading"><div><div className="section-kicker">ELDER REVIEW</div><h2>Asset write-off approvals</h2></div><span className="results-count">{pendingDisposals.length} pending</span></div>
+                  <div className="inventory-disposal-list">
+                    {inventoryDisposalRequests.map((request) => <div className="inventory-disposal-row" key={request.id}>
+                      <div className="inventory-audit-heading"><div><strong>{request.itemName}</strong><span>{request.assetTag ?? 'No asset tag'} · Requested by {request.requestedByName}</span></div><span className={`inventory-status ${request.status}`}>{request.status}</span></div>
+                      <p>{request.reason}</p>
+                      {request.status === 'pending' && isElder && <form className="inventory-decision-form" onSubmit={(event) => decideInventoryDisposal(event, request)}>
+                        <label>Decision<select name="decision" defaultValue="approved"><option value="approved">Approve and retire asset</option><option value="rejected">Reject request</option></select></label>
+                        <label>Decision notes<textarea name="comment" rows={2} maxLength={1000} placeholder="Reason or review note" required /></label>
+                        <button className="primary-button" type="submit"><ShieldCheck size={14} /> Record elder decision</button>
+                      </form>}
+                      {request.status !== 'pending' && <div className="inventory-audit-result"><span>Decision by {request.decidedByName || 'elder'} · {request.decidedAt ? new Date(request.decidedAt).toLocaleDateString('en-GH') : ''}</span>{request.decisionComment && <small>{request.decisionComment}</small>}</div>}
+                    </div>)}
+                    {inventoryDisposalRequests.length === 0 && <div className="empty-state">No asset write-off requests are recorded.</div>}
+                    {isDemoSession && pendingDisposals.length > 0 && <div className="inventory-demo-note">Demo mode has no separate elder account; pending requests need an elder login in the live church workspace.</div>}
+                  </div>
+                </article>
+              </div>
             </section>
           )}
 
@@ -1335,6 +1912,41 @@ export default function Home() {
                   <button className="primary-button full-button" onClick={() => selectSection('Reports')}>Review report details <ArrowUpRight size={16} /></button>
                 </article>
               </div>
+              <article className="panel expense-workspace">
+                <div className="panel-heading"><div><div className="section-kicker">ACCOUNTABLE SPENDING</div><h2>Expense requests and payments</h2></div><span className="results-count">{expenseRequests.length} records</span></div>
+                <div className="expense-workspace-grid">
+                  <form className="inventory-form expense-request-form" onSubmit={submitExpenseRequest}>
+                    <p>Submit a church expense with a payee and due date. Live requests need assigned leader approval before a payment can be recorded.</p>
+                    <label>Category<input name="category" maxLength={100} placeholder="Utilities, benevolence, supplies..." required /></label>
+                    <label>Description<input name="description" maxLength={200} required /></label>
+                    <label>Payee<input name="payee" maxLength={200} required /></label>
+                    <div className="inventory-form-columns">
+                      <label>Amount (GH₵)<input name="amount" type="number" min="0.01" max="1000000000" step="0.01" required /></label>
+                      <label>Needed by<input name="neededBy" type="date" defaultValue={dateInputValue(new Date())} required /></label>
+                    </div>
+                    <button className="primary-button" type="submit"><Plus size={15} /> Submit expense request</button>
+                    {isDemoSession && <small className="inventory-demo-note">Demo expenses are marked paid immediately for sample reporting only.</small>}
+                  </form>
+                  <div className="expense-request-list">
+                    {expenseRequests.map((record) => <div className="expense-request-row" key={record.id}>
+                      <div className="expense-request-heading"><div><strong>{record.description}</strong><span>{record.category} · {record.payee} · GH₵ {record.amount.toLocaleString('en-GH')}</span></div><span className={`expense-status ${record.status}`}>{record.status}</span></div>
+                      <div className="expense-request-meta"><span>Needed by {record.neededBy}</span>{record.paidAt && <span>Paid {new Date(record.paidAt).toLocaleDateString('en-GH')} · {record.paymentMethod}</span>}</div>
+                      {record.approvals && record.approvals.length > 0 && <div className="expense-approvals">{record.approvals.map((approval) => <span key={approval.id}>{approval.leader?.fullName ?? 'Assigned leader'}: {approval.decision.replace('_', ' ')}</span>)}</div>}
+                      {record.status === 'pending' && canApproveExpenseRequest(record) && <form className="expense-action-form" onSubmit={(event) => decideExpenseRequest(event, record)}>
+                        <select name="decision" aria-label="Expense decision" defaultValue="approved"><option value="approved">Approve</option><option value="rejected">Reject</option></select>
+                        <input name="comment" maxLength={500} placeholder="Decision note (required if rejecting)" />
+                        <button className="secondary-button" type="submit">Record decision</button>
+                      </form>}
+                      {record.status === 'approved' && ['administrator', 'elder', 'deacon'].includes(session.user.role) && <form className="expense-action-form" onSubmit={(event) => recordExpensePayment(event, record)}>
+                        <select name="paymentMethod" aria-label="Payment method" defaultValue="Cash"><option>Cash</option><option>Mobile Money</option><option>Bank transfer</option><option>Card</option><option>Cheque</option><option>Other</option></select>
+                        <input name="paymentReference" maxLength={100} placeholder="Receipt or payment reference" />
+                        <button className="primary-button" type="submit">Record payment</button>
+                      </form>}
+                    </div>)}
+                    {expenseRequests.length === 0 && <div className="empty-state">Expense requests and paid transactions will appear here.</div>}
+                  </div>
+                </div>
+              </article>
             </section>
           )}
 

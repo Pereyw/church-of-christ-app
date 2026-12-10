@@ -1,4 +1,5 @@
 import { createDemoState, demoModeEnabled, type DemoAction, type DemoMember, type DemoState } from '../../../../lib/demo-state';
+import type { InventoryAudit, InventoryDisposalRequest, InventoryItem } from '../../../../lib/inventory-types';
 
 const globalForDemo = globalThis as typeof globalThis & { graceflowDemoState?: DemoState };
 const SESSION_COOKIE = 'graceflow_demo_session=active';
@@ -26,6 +27,9 @@ function isBroadcast(value: unknown): value is Extract<DemoAction, { type: 'queu
 function getState() {
   globalForDemo.graceflowDemoState ??= createDemoState();
   globalForDemo.graceflowDemoState.expenses ??= [];
+  globalForDemo.graceflowDemoState.inventoryItems ??= [];
+  globalForDemo.graceflowDemoState.inventoryAudits ??= [];
+  globalForDemo.graceflowDemoState.inventoryDisposalRequests ??= [];
   globalForDemo.graceflowDemoState.financialReportDetails ??= [];
   return globalForDemo.graceflowDemoState;
 }
@@ -47,6 +51,70 @@ function isMember(value: unknown): value is DemoMember {
 
 function badRequest(message: string) {
   return Response.json({ message }, { status: 400 });
+}
+
+function isDate(value: unknown): value is string {
+  return typeof value === 'string'
+    && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && !Number.isNaN(new Date(`${value}T12:00:00`).getTime())
+    && new Date(`${value}T12:00:00`).toISOString().slice(0, 10) === value;
+}
+
+function isCondition(value: unknown) {
+  return ['good', 'fair', 'poor', 'damaged'].includes(String(value));
+}
+
+function isValidInventoryItem(value: unknown): value is InventoryItem {
+  if (!value || typeof value !== 'object') return false;
+  const item = value as Partial<InventoryItem>;
+  return typeof item.id === 'string'
+    && ['asset', 'supply'].includes(String(item.kind))
+    && typeof item.name === 'string' && !!item.name.trim() && item.name.length <= 200
+    && typeof item.category === 'string' && !!item.category.trim() && item.category.length <= 100
+    && typeof item.description === 'string' && item.description.length <= 1000
+    && (item.assetTag === null || (typeof item.assetTag === 'string' && item.assetTag.length <= 80))
+    && Number.isInteger(item.quantity) && (item.quantity ?? -1) >= 0 && (item.quantity ?? 1_000_000_001) <= 1_000_000_000
+    && (item.kind !== 'asset' || item.quantity === 1)
+    && typeof item.unit === 'string' && !!item.unit.trim() && item.unit.length <= 40
+    && isCondition(item.condition)
+    && typeof item.location === 'string' && item.location.length <= 200
+    && typeof item.custodian === 'string' && item.custodian.length <= 200
+    && (item.unitValue === null || (typeof item.unitValue === 'number' && Number.isFinite(item.unitValue) && item.unitValue >= 0))
+    && (item.acquiredAt === null || item.acquiredAt === undefined || isDate(item.acquiredAt))
+    && ['active', 'retired'].includes(String(item.status))
+    && typeof item.createdAt === 'string' && typeof item.updatedAt === 'string';
+}
+
+function isValidInventoryAudit(value: unknown): value is InventoryAudit {
+  if (!value || typeof value !== 'object') return false;
+  const audit = value as Partial<InventoryAudit>;
+  return typeof audit.id === 'string' && typeof audit.itemId === 'string'
+    && typeof audit.itemName === 'string' && ['asset', 'supply'].includes(String(audit.kind))
+    && (audit.assetTag === null || typeof audit.assetTag === 'string')
+    && typeof audit.assignedToId === 'string' && typeof audit.assignedToName === 'string'
+    && Number.isInteger(audit.expectedQuantity) && (audit.expectedQuantity ?? -1) >= 0
+    && isCondition(audit.expectedCondition) && typeof audit.expectedLocation === 'string'
+    && (audit.actualQuantity === null || (Number.isInteger(audit.actualQuantity) && (audit.actualQuantity ?? -1) >= 0))
+    && (audit.actualCondition === null || isCondition(audit.actualCondition))
+    && (audit.actualLocation === null || typeof audit.actualLocation === 'string')
+    && ['open', 'completed'].includes(String(audit.status))
+    && isDate(audit.dueDate) && typeof audit.notes === 'string'
+    && typeof audit.discrepancy === 'boolean'
+    && (audit.completedAt === null || typeof audit.completedAt === 'string')
+    && typeof audit.createdAt === 'string';
+}
+
+function isValidInventoryDisposal(value: unknown): value is InventoryDisposalRequest {
+  if (!value || typeof value !== 'object') return false;
+  const request = value as Partial<InventoryDisposalRequest>;
+  return typeof request.id === 'string' && typeof request.itemId === 'string'
+    && typeof request.itemName === 'string' && (request.assetTag === null || typeof request.assetTag === 'string')
+    && typeof request.reason === 'string' && !!request.reason.trim() && request.reason.length <= 1000
+    && ['pending', 'approved', 'rejected'].includes(String(request.status))
+    && typeof request.requestedByName === 'string' && typeof request.decidedByName === 'string'
+    && typeof request.decisionComment === 'string'
+    && typeof request.createdAt === 'string'
+    && (request.decidedAt === null || typeof request.decidedAt === 'string');
 }
 
 export async function GET(request: Request) {
@@ -176,6 +244,65 @@ export async function POST(request: Request) {
         approvedBy: action.expense.approvedBy.trim(),
       }];
       break;
+    case 'add-inventory-item':
+      if (!isValidInventoryItem(action.item) || action.item.status !== 'active'
+        || state.inventoryItems.some((item) => item.id === action.item.id
+          || (!!action.item.assetTag && item.assetTag === action.item.assetTag))) {
+        return badRequest('Provide a valid new inventory item with a unique asset tag');
+      }
+      state.inventoryItems = [action.item, ...state.inventoryItems];
+      break;
+    case 'update-inventory-item': {
+      if (!isValidInventoryItem(action.item)) return badRequest('Provide a valid inventory update');
+      const index = state.inventoryItems.findIndex((item) => item.id === action.item.id);
+      if (index < 0) return badRequest('Inventory item not found');
+      if (state.inventoryItems.some((item, itemIndex) => itemIndex !== index
+        && !!action.item.assetTag && item.assetTag === action.item.assetTag)) {
+        return badRequest('An inventory record already uses that asset tag');
+      }
+      if (action.item.kind !== state.inventoryItems[index].kind
+        || action.item.status !== state.inventoryItems[index].status) {
+        return badRequest('Inventory type and status cannot be changed through an update');
+      }
+      state.inventoryItems[index] = action.item;
+      break;
+    }
+    case 'create-inventory-audit': {
+      const item = state.inventoryItems.find((record) => record.id === action.audit?.itemId);
+      if (!isValidInventoryAudit(action.audit) || action.audit.status !== 'open'
+        || !item || item.status !== 'active'
+        || action.audit.expectedQuantity !== item.quantity
+        || action.audit.expectedCondition !== item.condition
+        || action.audit.expectedLocation !== item.location
+        || state.inventoryAudits.some((record) => record.id === action.audit.id)) {
+        return badRequest('Provide a valid audit task for an active inventory item');
+      }
+      state.inventoryAudits = [action.audit, ...state.inventoryAudits];
+      break;
+    }
+    case 'complete-inventory-audit': {
+      if (!isValidInventoryAudit(action.audit) || action.audit.status !== 'completed') {
+        return badRequest('Provide a completed inventory audit');
+      }
+      const index = state.inventoryAudits.findIndex((record) => record.id === action.audit.id);
+      if (index < 0 || state.inventoryAudits[index].status !== 'open'
+        || state.inventoryAudits[index].itemId !== action.audit.itemId
+        || !Number.isInteger(action.audit.actualQuantity) || (action.audit.actualQuantity ?? -1) < 0) {
+        return badRequest('This audit task is unavailable or already completed');
+      }
+      state.inventoryAudits[index] = action.audit;
+      break;
+    }
+    case 'request-inventory-disposal': {
+      const item = state.inventoryItems.find((record) => record.id === action.request?.itemId);
+      if (!isValidInventoryDisposal(action.request) || action.request.status !== 'pending'
+        || !item || item.kind !== 'asset' || item.status !== 'active'
+        || state.inventoryDisposalRequests.some((request) => request.itemId === item.id && request.status === 'pending')) {
+        return badRequest('A pending asset write-off request already exists or the asset is unavailable');
+      }
+      state.inventoryDisposalRequests = [action.request, ...state.inventoryDisposalRequests];
+      break;
+    }
     case 'save-financial-report-details':
       if (!action.details || typeof action.details.periodKey !== 'string'
         || !/^\d{4}-(\d{2}|Q[1-4]|YEAR)$/.test(action.details.periodKey)

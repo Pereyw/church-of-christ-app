@@ -25,6 +25,10 @@ import { GivingRecord } from './database/entities/giving-record.entity';
 import { FinancialReportDetail } from './database/entities/financial-report-detail.entity';
 import { AttendanceModule } from './attendance/attendance.module';
 import { CommunicationsModule } from './communications/communications.module';
+import { InventoryModule } from './inventory/inventory.module';
+import { InventoryAudit } from './database/entities/inventory-audit.entity';
+import { InventoryDisposalRequest } from './database/entities/inventory-disposal-request.entity';
+import { InventoryItem } from './database/entities/inventory-item.entity';
 
 @Module({
   imports: [
@@ -35,7 +39,7 @@ import { CommunicationsModule } from './communications/communications.module';
         type: 'postgres' as const,
         url: config.getOrThrow<string>('DATABASE_URL'),
         ssl: config.get('DATABASE_SSL') === 'true' ? { rejectUnauthorized: true } : false,
-        entities: [Household, Member, MemberChannelConsent, Broadcast, BroadcastRecipient, User, RefreshSession, AuditLog, ExpenseRequest, ExpenseApproval, AttendanceRecord, GivingRecord, FinancialReportDetail, AccountToken, AttendanceServiceRecord, AttendanceCheckIn, MemberGuardian],
+        entities: [Household, Member, MemberChannelConsent, Broadcast, BroadcastRecipient, User, RefreshSession, AuditLog, ExpenseRequest, ExpenseApproval, AttendanceRecord, GivingRecord, FinancialReportDetail, AccountToken, AttendanceServiceRecord, AttendanceCheckIn, MemberGuardian, InventoryItem, InventoryAudit, InventoryDisposalRequest],
         synchronize: false,
         migrationsRun: false,
         retryAttempts: 5,
@@ -49,6 +53,7 @@ import { CommunicationsModule } from './communications/communications.module';
     FinanceModule,
     AttendanceModule,
     CommunicationsModule,
+    InventoryModule,
     HealthModule,
   ],
 })
