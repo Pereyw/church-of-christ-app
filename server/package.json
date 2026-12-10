@@ -8,6 +8,7 @@
     "start": "node dist/main.js",
     "start:dev": "nest start --watch",
     "admin:bootstrap": "npm run build && node dist/scripts/bootstrap-admin.js",
+    "admin:reset-password": "npm run build && node dist/scripts/reset-admin-password.js",
     "migration:run": "typeorm-ts-node-commonjs -d src/database/data-source.ts migration:run",
     "migration:revert": "typeorm-ts-node-commonjs -d src/database/data-source.ts migration:revert"
   },
