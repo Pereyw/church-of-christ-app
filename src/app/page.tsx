@@ -49,6 +49,7 @@ type Household = { id: string; name: string; memberCount: number; createdAt?: st
 type ServiceId = 'wednesday' | 'friday' | 'sunday';
 type AttendanceBreakdown = { men: number; women: number; children: number; visitors: number };
 type AttendanceRecord = { id?: string; serviceId: ServiceId; date: string; count: number; inPerson?: AttendanceBreakdown | null; zoom?: AttendanceBreakdown | null };
+type AttendanceChartService = ServiceId | 'all';
 type ReportPeriod = 'monthly' | 'quarterly' | 'yearly';
 type GivingAdjustment = { id?: string; fund: string; amount: number; date: string; method?: string; paymentMethod?: string | null; reference?: string | null };
 type FinancialReportDetail = { id?: string; periodKey: string; openingBalance: number; closingCash: number; closingBank: number; reviewedBy?: { id: string; fullName: string } | null; notes: string };
@@ -165,7 +166,11 @@ function MetricCard({ label, value, note, change, icon: Icon, tone, direction = 
   );
 }
 
-function MemberTable({ members, onEdit }: { members: Member[]; onEdit?: (member: Member) => void }) {
+function MemberTable({ members, onEdit, emptyMessage = 'No members match this search.' }: {
+  members: Member[];
+  onEdit?: (member: Member) => void;
+  emptyMessage?: string;
+}) {
   return (
     <div className="table-wrap">
       <table className="member-table">
@@ -178,7 +183,7 @@ function MemberTable({ members, onEdit }: { members: Member[]; onEdit?: (member:
           <td>{onEdit && <button className="icon-button row-action" aria-label={`Edit ${member.name}`} onClick={() => onEdit(member)}><ChevronDown size={16} /></button>}</td>
         </tr>)}</tbody>
       </table>
-      {members.length === 0 && <div className="empty-state"><Search size={20} /><span>No members match this search.</span></div>}
+      {members.length === 0 && <div className="empty-state"><Search size={20} /><span>{emptyMessage}</span></div>}
     </div>
   );
 }
@@ -284,6 +289,7 @@ export default function Home() {
   const [notice, setNotice] = useState('');
   const [attendees, setAttendees] = useState(0);
   const [selectedService, setSelectedService] = useState<ServiceId>('wednesday');
+  const [attendanceChartService, setAttendanceChartService] = useState<AttendanceChartService>('sunday');
   const [serviceDate, setServiceDate] = useState('');
   const [inPersonAttendance, setInPersonAttendance] = useState<AttendanceBreakdown>(emptyAttendanceBreakdown);
   const [zoomAttendance, setZoomAttendance] = useState<AttendanceBreakdown>(emptyAttendanceBreakdown);
@@ -564,16 +570,22 @@ export default function Home() {
     : selectedAttendanceRecord ? selectedAttendanceRecord.zoom ?? emptyAttendanceBreakdown() : zoomAttendance;
   const attendanceCount = displayedInPersonAttendance.men + displayedInPersonAttendance.women + displayedInPersonAttendance.children
     + displayedZoomAttendance.men + displayedZoomAttendance.women + displayedZoomAttendance.children;
-  const sundayTrendRecords = attendanceRecords
-    .filter((record) => record.serviceId === 'sunday')
+  const attendanceChartRecords = attendanceRecords
+    .filter((record) => attendanceChartService === 'all' || record.serviceId === attendanceChartService)
     .sort((left, right) => left.date.localeCompare(right.date))
     .slice(-8);
-  const sundayTrendMaximum = Math.max(10, Math.ceil(Math.max(...sundayTrendRecords.map((record) => record.count), 1) / 10) * 10);
-  const sundayTrendLatest = sundayTrendRecords.at(-1);
-  const sundayTrendPrevious = sundayTrendRecords.at(-2);
-  const sundayTrendChange = sundayTrendLatest && sundayTrendPrevious && sundayTrendPrevious.count > 0
-    ? Math.round(((sundayTrendLatest.count - sundayTrendPrevious.count) / sundayTrendPrevious.count) * 100)
+  const attendanceChartMaximum = Math.max(10, Math.ceil(Math.max(...attendanceChartRecords.map((record) => record.count), 1) / 10) * 10);
+  const attendanceChartLatest = attendanceChartRecords.at(-1);
+  const attendanceChartPrevious = attendanceChartLatest && attendanceChartRecords
+    .slice(0, -1)
+    .reverse()
+    .find((record) => record.serviceId === attendanceChartLatest.serviceId);
+  const attendanceChartChange = attendanceChartLatest && attendanceChartPrevious && attendanceChartPrevious.count > 0
+    ? Math.round(((attendanceChartLatest.count - attendanceChartPrevious.count) / attendanceChartPrevious.count) * 100)
     : null;
+  const attendanceChartServiceName = attendanceChartService === 'all'
+    ? 'All services'
+    : serviceSchedules.find((service) => service.id === attendanceChartService)?.name ?? 'Attendance';
   const selectedServiceRecords = attendanceRecords.filter((record) => record.serviceId === selectedService).sort((left, right) => left.date.localeCompare(right.date));
   const trendRecords = selectedServiceRecords.slice(-8);
   const latestServiceRecord = selectedServiceRecords[selectedServiceRecords.length - 1];
@@ -1141,18 +1153,18 @@ export default function Home() {
 
             <section className="dashboard-grid">
               <article className="panel attendance-panel">
-                <div className="panel-heading"><div><div className="section-kicker">GATHERING TOGETHER</div><h2>Sunday attendance</h2></div><button className="select-button" onClick={() => selectSection('Attendance')}>Last 8 weeks <ChevronDown size={15} /></button></div>
-                <div className="chart-summary"><strong>{attendees}</strong><span>people at latest recorded service</span>{sundayTrendChange !== null && <span className="chart-change">{sundayTrendChange >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}{sundayTrendChange}%</span>}</div>
-                <div className="bar-chart" role="img" aria-label={`Sunday attendance trend: ${sundayTrendRecords.map((record) => `${record.date} ${record.count}`).join(', ') || 'no recorded services'}`}>
-                  <div className="chart-guides"><span>{sundayTrendMaximum}</span><span>{Math.round(sundayTrendMaximum * 0.75)}</span><span>{Math.round(sundayTrendMaximum * 0.5)}</span><span>{Math.round(sundayTrendMaximum * 0.25)}</span></div>
-                  <div className="bars">{sundayTrendRecords.map((record, index) => <div className="bar-column" key={record.id ?? record.date}><div className={`bar ${index === sundayTrendRecords.length - 1 ? 'bar-current' : ''}`} style={{ height: `${(record.count / sundayTrendMaximum) * 100}%` }} title={`${record.count} attendees`} /><span>{new Date(`${record.date}T12:00:00`).toLocaleDateString('en-GH', { month: 'short', day: 'numeric' })}</span></div>)}{sundayTrendRecords.length === 0 && <div className="empty-state">No Sunday attendance has been recorded.</div>}</div>
+                <div className="panel-heading"><div><div className="section-kicker">GATHERING TOGETHER</div><h2>{attendanceChartServiceName}</h2></div><label className="chart-service-control"><span>Service</span><select aria-label="Filter attendance chart by service" value={attendanceChartService} onChange={(event) => setAttendanceChartService(event.target.value as AttendanceChartService)}><option value="all">All services</option>{serviceSchedules.map((service) => <option key={service.id} value={service.id}>{service.name}</option>)}</select></label></div>
+                <div className="chart-summary"><strong>{attendanceChartLatest?.count ?? 0}</strong><span>{attendanceChartLatest ? `people at latest ${serviceSchedules.find((service) => service.id === attendanceChartLatest.serviceId)?.name ?? 'service'}` : 'people at latest recorded service'}</span>{attendanceChartChange !== null && <span className={`chart-change ${attendanceChartChange < 0 ? 'negative' : ''}`}>{attendanceChartChange >= 0 ? <ArrowUpRight size={14} /> : <ArrowDownRight size={14} />}{attendanceChartChange}%</span>}</div>
+                <div className="bar-chart" role="img" aria-label={`${attendanceChartServiceName} attendance trend: ${attendanceChartRecords.map((record) => `${record.date} ${serviceSchedules.find((service) => service.id === record.serviceId)?.name} ${record.count}`).join(', ') || 'no recorded services'}`}>
+                  <div className="chart-guides"><span>{attendanceChartMaximum}</span><span>{Math.round(attendanceChartMaximum * 0.75)}</span><span>{Math.round(attendanceChartMaximum * 0.5)}</span><span>{Math.round(attendanceChartMaximum * 0.25)}</span></div>
+                  <div className="bars" style={{ gridTemplateColumns: `repeat(${Math.max(attendanceChartRecords.length, 1)}, minmax(0, 1fr))` }}>{attendanceChartRecords.map((record, index) => <div className="bar-column" key={record.id ?? `${record.serviceId}-${record.date}`}><div className={`bar bar-${record.serviceId} ${index === attendanceChartRecords.length - 1 ? 'bar-current' : ''}`} style={{ height: record.count === 0 ? '0%' : `${Math.max(4, (record.count / attendanceChartMaximum) * 100)}%` }} title={`${record.count} attendees`} /><span>{new Date(`${record.date}T12:00:00`).toLocaleDateString('en-GH', { month: 'short', day: 'numeric' })}</span></div>)}{attendanceChartRecords.length === 0 && <div className="empty-state">No attendance has been recorded for this service.</div>}</div>
                 </div>
-                <div className="attendance-foot"><span><i className="legend-dot" /> Service headcount</span><button onClick={() => selectSection('Attendance')}>View attendance <ArrowUpRight size={14} /></button></div>
+                <div className="attendance-foot"><span className="attendance-legend">{attendanceChartService === 'all' ? serviceSchedules.map((service) => <span key={service.id}><i className={`legend-dot legend-${service.id}`} />{service.name.replace(/ (Worship|Bible Study|Prayer Meeting)$/, '')}</span>) : <span><i className={`legend-dot legend-${attendanceChartService}`} />Service headcount</span>}</span><button onClick={() => selectSection('Attendance')}>View attendance <ArrowUpRight size={14} /></button></div>
               </article>
 
               <article className="panel giving-panel"><div className="panel-heading"><div><div className="section-kicker">GIVING WITH JOY</div><h2>Offering overview</h2></div><button className="icon-button panel-more" onClick={() => selectSection('Giving')} aria-label="Open giving"><ChevronDown size={18} /></button></div><div className="giving-total"><strong>GH₵ {givingTotal.toLocaleString('en-GH')}</strong><span>This month <b>{reportChange >= 0 ? '+' : ''}{reportChange}%</b></span></div><div className="giving-breakdown">{givingDisplayRows.map((row) => <div className="giving-row" key={row.label}><div className="giving-row-label"><span className={`giving-dot ${row.tone}`} />{row.label}<strong>{row.value}</strong></div><div className="giving-track"><span className={row.tone} style={{ width: `${row.share}%` }} /></div></div>)}{givingDisplayRows.length === 0 && <div className="empty-state">No contributions have been recorded for this month.</div>}</div><button className="text-action" onClick={() => selectSection('Giving')}>Open reconciliation <ArrowUpRight size={14} /></button></article>
 
-              <article className="panel members-panel"><div className="panel-heading"><div><div className="section-kicker">YOUR COMMUNITY</div><h2>Recently connected</h2></div><button className="text-action" onClick={() => selectSection('People')}>All people <ArrowUpRight size={14} /></button></div><MemberTable members={members.slice(0, 4)} /></article>
+              <article className="panel members-panel"><div className="panel-heading"><div><div className="section-kicker">YOUR COMMUNITY</div><h2>Recently connected</h2></div><button className="text-action" onClick={() => selectSection('People')}>All people <ArrowUpRight size={14} /></button></div><MemberTable members={members.slice(0, 4)} emptyMessage="No members have been added yet." /></article>
 
               <article className="panel activity-panel"><div className="panel-heading"><div><div className="section-kicker">ACTIVITY</div><h2>Community activity</h2></div></div><div className="empty-state">Activity summaries will appear here when the audit history view is available.</div><div className="activity-note"><ShieldCheck size={15} /><span>Changes to protected records are logged by the API.</span></div></article>
             </section>

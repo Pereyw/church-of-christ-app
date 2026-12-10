@@ -139,7 +139,7 @@ export default function AdminUsersPage() {
           <div><div className="section-kicker">ACCESS CONTROL</div><h2>Church accounts</h2></div>
           <button className="secondary-button" onClick={() => void loadUsers()}><RefreshCw size={15} /> Refresh</button>
         </div>
-        <div style={{ overflowX: 'auto' }}>
+        <div className="table-wrap">
           <table className="data-table">
             <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>{users.map((user) => <tr key={user.id}>
@@ -156,7 +156,7 @@ export default function AdminUsersPage() {
               </td>
             </tr>)}</tbody>
           </table>
-          {users.length === 0 && <p className="login-intro">No accounts are available.</p>}
+          {users.length === 0 && <div className="empty-state">No accounts are available.</div>}
         </div>
       </section>
     </main>
